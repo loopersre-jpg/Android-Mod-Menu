@@ -2,70 +2,41 @@ name: Build libmodmenu
 
 on:
   workflow_dispatch:
-    push:
-        branches: [ main ]
-            paths:
-                  - "jni/**"
-                        - "Menu/**"
-                              - "include/**"
-                                    - ".github/workflows/build.yml"
 
-                                    jobs:
-                                      build:
-                                          runs-on: ubuntu-latest
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      NDK_PROJECT_PATH: ${{ github.workspace }}
+      APP_BUILD_SCRIPT: ${{ github.workspace }}/jni/Android.mk
+      NDK_APPLICATION_MK: ${{ github.workspace }}/jni/Application.mk
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
 
-                                              steps:
-                                                    - name: Checkout
-                                                            uses: actions/checkout@v4
+      - name: Inspect tree
+        run: |
+          pwd
+          ls -la
+          echo "--- jni ---"
+          ls -la jni/ || echo "NO jni DIR AT ROOT"
+          echo "--- searching ---"
+          find . -name 'Android.mk' -o -name 'Application.mk'
 
-                                                                  - name: Inspect tree
-                                                                          run: |
-                                                                                    pwd
-                                                                                              ls -la
-                                                                                                        echo "--- jni ---"
-                                                                                                                  ls -la jni/ || echo "NO jni DIR AT ROOT"
-                                                                                                                            echo "--- find makefiles ---"
-                                                                                                                                      find . -name 'Android.mk' -o -name 'Application.mk'
+      - name: Set up Android NDK
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r25b
+          add-to-path: true
 
-                                                                                                                                            - name: Set up Android NDK
-                                                                                                                                                    uses: nttld/setup-ndk@v1
-                                                                                                                                                            with:
-                                                                                                                                                                      ndk-version: r25b
-                                                                                                                                                                                add-to-path: true
+      - name: Build mod menu
+        run: ndk-build -j"$(nproc)"
 
-                                                                                                                                                                                      - name: Build with ndk-build
-                                                                                                                                                                                              run: |
-                                                                                                                                                                                                        cd "$GITHUB_WORKSPACE"
-
-                                                                                                                                                                                                                  # ndk-build requires an Application.mk to exist. We create an empty
-                                                                                                                                                                                                                            # one and feed every setting in as a command-line variable instead,
-                                                                                                                                                                                                                                      # so nothing in the repo can be malformed.
-                                                                                                                                                                                                                                                mkdir -p jni
-                                                                                                                                                                                                                                                          : > jni/Application.mk
-
-                                                                                                                                                                                                                                                                    "$ANDROID_NDK_HOME/ndk-build" \
-                                                                                                                                                                                                                                                                                NDK_PROJECT_PATH=. \
-                                                                                                                                                                                                                                                                                            APP_BUILD_SCRIPT=jni/Android.mk \
-                                                                                                                                                                                                                                                                                                        NDK_APPLICATION_MK=jni/Application.mk \
-                                                                                                                                                                                                                                                                                                                    APP_ABI=arm64-v8a \
-                                                                                                                                                                                                                                                                                                                                APP_PLATFORM=android-21 \
-                                                                                                                                                                                                                                                                                                                                            APP_STL=c++_shared \
-                                                                                                                                                                                                                                                                                                                                                        APP_CPPFLAGS="-std=c++17 -fexceptions -frtti" \
-                                                                                                                                                                                                                                                                                                                                                                    APP_LDFLAGS="-Wl,--allow-shlib-undefined" \
-                                                                                                                                                                                                                                                                                                                                                                                APP_OPTIM=release \
-                                                                                                                                                                                                                                                                                                                                                                                            -j"$(nproc)"
-
-                                                                                                                                                                                                                                                                                                                                                                                                  - name: Locate built libraries
-                                                                                                                                                                                                                                                                                                                                                                                                          run: |
-                                                                                                                                                                                                                                                                                                                                                                                                                    echo "===== libs/ ====="
-                                                                                                                                                                                                                                                                                                                                                                                                                              find libs -type f -name '*.so' -exec ls -lh {} \; 2>/dev/null || echo "NO libs/ DIR"
-                                                                                                                                                                                                                                                                                                                                                                                                                                        echo "===== obj/ (arm64-v8a) ====="
-                                                                                                                                                                                                                                                                                                                                                                                                                                                  find obj/local/arm64-v8a -maxdepth 1 -type f 2>/dev/null | head -40 || true
-
-                                                                                                                                                                                                                                                                                                                                                                                                                                                        - name: Upload .so artifacts
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                uses: actions/upload-artifact@v4
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                        with:
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  name: libmodmenu-arm64
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            path: libs/arm64-v8a/*.so
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      if-no-files-found: error
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                retention-days: 14
+      - name: Upload .so
+        uses: actions/upload-artifact@v4
+        with:
+          name: libmodmenu-arm64
+          path: |
+            libs/arm64-v8a/libmodmenu.so
+            libs/arm64-v8a/*.so
+          if-no-files-found: error
