@@ -1,7 +1,16 @@
-name: Build Mod Menu
+name: Build LGL Mod Menu
 
 on:
   workflow_dispatch:
+    inputs:
+      ndk_version:
+        description: "Android NDK version"
+        required: false
+        default: "25.2.9519653"
+      abi:
+        description: "Target ABI"
+        required: false
+        default: "arm64-v8a"
   push:
     branches: [ main, master ]
 
@@ -11,42 +20,45 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          submodules: recursive
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install NDK
+      - name: Install Android NDK
         run: |
-          echo "y" | $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager --install "ndk;25.2.9519653"
-          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/25.2.9519653" >> $GITHUB_ENV
-          echo "ANDROID_NDK_ROOT=$ANDROID_SDK_ROOT/ndk/25.2.9519653" >> $GITHUB_ENV
+          NDK_VERSION="${{ github.event.inputs.ndk_version || '25.2.9519653' }}"
+          SDK_ROOT="$RUNNER_TEMP/android-sdk"
+          mkdir -p "$SDK_ROOT"
+          cd "$SDK_ROOT"
+          echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" \
+            "ndk;${NDK_VERSION}"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
 
       - name: Build with ndk-build
         run: |
-          cd jni
-          $ANDROID_NDK_HOME/ndk-build \
+          cd "${{ github.workspace }}"
+          "$ANDROID_NDK_HOME/ndk-build" \
             NDK_PROJECT_PATH=. \
-            APP_BUILD_SCRIPT=Android.mk \
-            NDK_APPLICATION_MK=Application.mk \
-            NDK_OUT=../build/obj \
-            NDK_LIBS_OUT=../build/libs \
-            -j4
+            APP_BUILD_SCRIPT=./jni/Android.mk \
+            NDK_APPLICATION_MK=./jni/Application.mk \
+            -j"$(nproc)"
 
-      - name: Show output
-        run: find build -name "*.so" -type f
+      - name: Locate artifact
+        id: find_so
+        run: |
+          SO_PATH=$(find . -path "*/libs/*/libmodmenu.so" -print -quit)
+          if [ -z "$SO_PATH" ]; then
+            echo "::error::libmodmenu.so not found — check jni/Android.mk module name"
+            exit 1
+          fi
+          echo "so_path=$SO_PATH" >> "$GITHUB_OUTPUT"
 
-      - name: Upload artifact
+      - name: Upload libmodmenu.so
         uses: actions/upload-artifact@v4
         with:
-          name: modmenu-so
-          path: |
-            build/libs/**/*.so
+          name: libmodmenu-${{ github.event.inputs.abi || 'arm64-v8a' }}
+          path: ${{ steps.find_so.outputs.so_path }}
           if-no-files-found: error
